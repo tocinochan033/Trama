@@ -7,4 +7,3 @@ prod-ca-2021.crt
 backend/certs/*.crt
 coverage/
 .DS_Store
-migrations/
