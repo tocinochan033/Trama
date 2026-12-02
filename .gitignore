@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+prod-ca-2021.crt
+backend/certs/*.crt
+coverage/
+.DS_Store
+migrations/
