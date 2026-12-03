@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { afterEach, test } from "node:test";
-import handler, { resetEdgeState, verifyJwt } from "../../api/[...path].js";
+import handler, { resetEdgeState, verifyJwt } from "./edge-proxy.js";
 
 const jwtSecret = randomBytes(64).toString("hex");
 const backendUrl = "https://backend.example";
@@ -71,6 +71,24 @@ test("Edge proxy validates HS256 and forwards authenticated requests", async () 
   assert.equal(forwardedRequest.options.headers.get("Authorization"), `Bearer ${token}`);
   assert.equal(await verifyJwt(token, jwtSecret).then(Boolean), true);
   assert.equal(await verifyJwt(createToken({ alg: "none" }), jwtSecret), null);
+});
+
+test("rewritten API paths preserve the endpoint and original query parameters", async () => {
+  process.env.BACKEND_URL = backendUrl;
+  process.env.JWT_SECRET = jwtSecret;
+  let forwardedUrl;
+  globalThis.fetch = async (url) => {
+    forwardedUrl = String(url);
+    return new Response('{"boards":[]}', { status: 200 });
+  };
+
+  const token = createToken();
+  const response = await handler(makeRequest(
+    "/api/index?__proxyPath=boards&filter=active",
+    { token },
+  ));
+  assert.equal(response.status, 200);
+  assert.equal(forwardedUrl, `${backendUrl}/api/boards?filter=active`);
 });
 
 test("cached board reads revalidate token revocation and mutations invalidate cached data", async () => {

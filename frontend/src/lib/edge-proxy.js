@@ -1,5 +1,3 @@
-export const config = { runtime: "edge" };
-
 const cacheTtlMs = 5_000;
 const cacheMaxEntries = 100;
 const cachedBodyLimit = 512 * 1024;
@@ -124,8 +122,26 @@ function isPublicAuthRequest(path, method) {
   );
 }
 
-function cacheKey(userId, tokenId, url) {
-  return `${userId}:${tokenId}:${url.pathname}${url.search}`;
+function cacheKey(userId, tokenId, apiPath, search) {
+  return `${userId}:${tokenId}:${apiPath}${search}`;
+}
+
+function getApiPath(requestUrl) {
+  const rewrittenPath = requestUrl.searchParams.get("__proxyPath");
+  if (requestUrl.pathname !== "/api/index" || rewrittenPath === null) {
+    return requestUrl.pathname;
+  }
+
+  requestUrl.searchParams.delete("__proxyPath");
+  const segments = rewrittenPath.replace(/^\/+/, "").split("/");
+  if (
+    segments.length === 0 ||
+    segments.some((segment) => !segment || segment === "." || segment === "..") ||
+    rewrittenPath.length > 512
+  ) {
+    return null;
+  }
+  return `/api/${segments.join("/")}`;
 }
 
 function clearUserCache(userId) {
@@ -157,7 +173,8 @@ async function forward(url, method, headers, body) {
 
 export default async function handler(request) {
   const requestUrl = new URL(request.url);
-  if (!requestUrl.pathname.startsWith("/api/")) {
+  const apiPath = getApiPath(requestUrl);
+  if (!apiPath?.startsWith("/api/")) {
     return jsonResponse(404, "No encontrado");
   }
   if (!["GET", "POST", "PATCH", "DELETE"].includes(request.method)) {
@@ -181,7 +198,7 @@ export default async function handler(request) {
     return jsonResponse(503, "Servicio no disponible");
   }
 
-  const isLogin = requestUrl.pathname === "/api/auth/login" && request.method === "POST";
+  const isLogin = apiPath === "/api/auth/login" && request.method === "POST";
   if (isLogin) {
     const ip = request.headers.get("x-real-ip") ?? "unknown";
     const rateLimit = limitLoginAttempts(ip);
@@ -193,7 +210,7 @@ export default async function handler(request) {
   }
 
   let claims = null;
-  if (!isPublicAuthRequest(requestUrl.pathname, request.method)) {
+  if (!isPublicAuthRequest(apiPath, request.method)) {
     const authorization = request.headers.get("authorization") ?? "";
     const match = /^Bearer ([^\s]+)$/.exec(authorization);
     claims = match
@@ -202,7 +219,7 @@ export default async function handler(request) {
     if (!claims) return jsonResponse(401, "Autenticación requerida");
   }
 
-  const upstreamUrl = new URL(requestUrl.pathname + requestUrl.search, backendUrl);
+  const upstreamUrl = new URL(apiPath + requestUrl.search, backendUrl);
   const headers = new Headers({ Accept: request.headers.get("accept") ?? "application/json" });
   const contentType = request.headers.get("content-type");
   const authorization = request.headers.get("authorization");
@@ -220,8 +237,10 @@ export default async function handler(request) {
   const shouldCache =
     request.method === "GET" &&
     claims &&
-    (requestUrl.pathname === "/api/boards" || /^\/api\/boards\/[^/]+$/.test(requestUrl.pathname));
-  const key = shouldCache ? cacheKey(claims.sub, claims.jti, requestUrl) : null;
+    (apiPath === "/api/boards" || /^\/api\/boards\/[^/]+$/.test(apiPath));
+  const key = shouldCache
+    ? cacheKey(claims.sub, claims.jti, apiPath, requestUrl.search)
+    : null;
   const cached = key ? readCache.get(key) : null;
 
   try {

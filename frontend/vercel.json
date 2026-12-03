@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/auth/:path*",
+      "destination": "/api/index?__proxyPath=auth/:path*"
+    },
+    {
+      "source": "/api/boards",
+      "destination": "/api/index?__proxyPath=boards"
+    },
+    {
+      "source": "/api/boards/:path*",
+      "destination": "/api/index?__proxyPath=boards/:path*"
+    },
+    {
+      "source": "/api/tasks/:path*",
+      "destination": "/api/index?__proxyPath=tasks/:path*"
+    }
+  ]
+}
